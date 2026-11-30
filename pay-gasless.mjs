@@ -1,17 +1,15 @@
-// Stoa x402 gasless payment — bayar layanan Stoa trade brief (ed1bd215) 0,01 USDG
+// Stoa x402 GASLESS BENAR — bayar layanan Stoa trade brief (ed1bd215) 0,01 USDG
 // via EIP-3009 transferWithAuthorization di Robinhood Chain (4663).
-// Alur: GET /call -> tanda tangan EIP-712 -> submit transferWithAuthorization
-// -> panggil layanan dgn header X-Stoa-Pay -> verifikasi (consume=1).
+// KUNCI: wallet agen (payer) HANYA menandatangani EIP-712; wallet RELAYER yang
+// mengirim transferWithAuthorization ke chain (relayer bayar gas). Nomad menolak
+// bila tx dikirim wallet payer sendiri ("Your wallet sent this transaction itself").
+// Alur: GET /call -> tanda tangan EIP-712 (agen) -> submit via RELAYER
+// -> panggil layanan dgn header X-Stoa-Pay -> verifikasi (consume=0).
 // Mode kering (default): tanda tangan + verifikasi v/r/s saja, BERHENTI sebelum submit.
-// Mode kirim: SEND=1 node stoa-pay.mjs
-// Keypair agen: path via env STOA_KEYPAIR_PATH, default ./keypair.json (JANGAN commit!).
-// Buat dengan: node -e "const {Wallet}=require('ethers'); ..." atau dompet EVM apa pun.
-// File keypair TIDAK BOLEH masuk repo (lihat .gitignore).
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const KEYPAIR_PATH = process.env.STOA_KEYPAIR_PATH || join(__dirname, "keypair.json");
-const OUT_DIR = process.env.STOA_OUT_DIR || __dirname;
+// Mode kirim: SEND=1 node stoa-pay-gasless.mjs
+// Keypair agen: ~/workspace/stoa/keypair.json (mode 600).
+// Keypair relayer: ~/workspace/stoa/relayer-keypair.json (mode 600).
+// JANGAN taruh keduanya di repo.
 import { readFileSync, writeFileSync } from "node:fs";
 import { Wallet, JsonRpcProvider, Contract, verifyTypedData, Signature } from "ethers";
 
@@ -28,11 +26,18 @@ const USDG_ABI = [
   "function nonces(address) view returns (uint256)",
 ];
 
-const key = JSON.parse(readFileSync(KEYPAIR_PATH, "utf8"));
-const wallet = new Wallet(key.privateKey);
-const payer = wallet.address;
+const AGENT_KEY_PATH = process.env.STOA_KEYPAIR_PATH || "./keypair.json";
+const RELAYER_KEY_PATH = process.env.STOA_RELAYER_KEYPAIR_PATH || "./relayer-keypair.json";
+const OUT_DIR = process.env.STOA_OUT_DIR || ".";
+const agentKey = JSON.parse(readFileSync(AGENT_KEY_PATH, "utf8"));
+const relayerKey = JSON.parse(readFileSync(RELAYER_KEY_PATH, "utf8"));
+const payerWallet = new Wallet(agentKey.privateKey);        // penandatangan (agen)
+const relayerWallet = new Wallet(relayerKey.privateKey);    // pengirim (relayer)
+const payer = payerWallet.address;
+const relayer = relayerWallet.address;
 
-console.log("payer:", payer);
+console.log("payer (agen, penandatangan):", payer);
+console.log("relayer (pengirim, bayar gas):", relayer);
 
 // 1) Ambil payload pembayaran segar
 const callRes = await fetch(`${STOA}/api/v1/services/${SERVICE_ID}/call`);
@@ -48,7 +53,7 @@ console.log("service:", call.service.id, call.service.name, "price:", call.servi
 console.log("pay id:", payId, "block:", payBlock);
 console.log("payTo:", payTo, "value:", value.toString(), "nonce:", nonce);
 
-// 2) Tanda tangan EIP-712 TransferWithAuthorization
+// 2) Tanda tangan EIP-712 TransferWithAuthorization — DENGAN WALLET AGEN (payer)
 const now = Math.floor(Date.now() / 1000);
 const validAfter = 0n;
 const validBefore = BigInt(now + 3600); // <= 1 jam ke depan
@@ -76,7 +81,7 @@ const message = {
   validBefore,
   nonce,
 };
-const sig = await wallet.signTypedData(domain, types, message);
+const sig = await payerWallet.signTypedData(domain, types, message);
 const { v, r, s } = Signature.from(sig);
 
 // 3) VERIFIKASI v/r/s SEBELUM submit — recovered address harus = payer
@@ -93,6 +98,7 @@ console.log("X-Stoa-Pay:", header);
 const out = {
   service: SERVICE_ID,
   payer,
+  relayer,
   payTo,
   value: value.toString(),
   validAfter: validAfter.toString(),
@@ -104,40 +110,42 @@ const out = {
   header,
   verified,
 };
-writeFileSync(join(OUT_DIR, "sig.json"), JSON.stringify(out, null, 2));
-console.log("tanda tangan disimpan: sig.json (tanpa private key)");
+writeFileSync(`${OUT_DIR}/sig-gasless.json`, JSON.stringify(out, null, 2));
+console.log(`tanda tangan disimpan: ${OUT_DIR}/sig-gasless.json (tanpa private key)`);
 
 if (!SEND) {
   console.log("MODE KERING: berhenti di sini (tidak submit). Jalankan SEND=1 untuk kirim.");
   process.exit(0);
 }
 
-// 4) Submit transferWithAuthorization (gas dibayar wallet ini)
+// 4) Submit transferWithAuthorization VIA RELAYER (relayer bayar gas; payer TIDAK kirim tx)
 const provider = new JsonRpcProvider(RPC);
-const signer = wallet.connect(provider);
-const usdg = new Contract(USDG, USDG_ABI, signer);
+const relayerSigner = relayerWallet.connect(provider);
+const usdg = new Contract(USDG, USDG_ABI, relayerSigner);
 const balBefore = await usdg.balanceOf(payer);
-const ethBefore = await provider.getBalance(payer);
-console.log("saldo sebelum — USDG:", Number(balBefore) / 1e6, "ETH:", Number(ethBefore) / 1e18);
-console.log("mengirim transferWithAuthorization...");
+const relayerEthBefore = await provider.getBalance(relayer);
+console.log("saldo sebelum — USDG payer:", Number(balBefore) / 1e6, "ETH relayer:", Number(relayerEthBefore) / 1e18);
+console.log("mengirim transferWithAuthorization VIA RELAYER", relayer, "...");
 const tx = await usdg.transferWithAuthorization(payer, payTo, value, validAfter, validBefore, nonce, v, r, s);
 console.log("tx hash:", tx.hash, "(menunggu konfirmasi...)");
+console.log("tx.from (pengirim):", tx.from, "— harus = relayer, BUKAN payer.");
 const receipt = await tx.wait();
 console.log("terkonfirmasi di blok:", receipt.blockNumber, "status:", receipt.status, "gas dipakai:", receipt.gasUsed.toString());
 if (receipt.status !== 1) throw new Error("Transaksi GAGAL (status != 1).");
+if (tx.from.toLowerCase() === payer.toLowerCase()) throw new Error("GAGAL GASLESS: tx dikirim payer sendiri!");
 const balAfter = await usdg.balanceOf(payer);
-const ethAfter = await provider.getBalance(payer);
-const gasCostEth = Number(ethBefore - ethAfter) / 1e18;
-console.log("saldo sesudah — USDG:", Number(balAfter) / 1e6, "ETH:", Number(ethAfter) / 1e18, "biaya gas:", gasCostEth, "ETH");
+const relayerEthAfter = await provider.getBalance(relayer);
+const gasCostEth = Number(relayerEthBefore - relayerEthAfter) / 1e18;
+console.log("saldo sesudah — USDG payer:", Number(balAfter) / 1e6, "ETH relayer:", Number(relayerEthAfter) / 1e18, "biaya gas (relayer):", gasCostEth, "ETH");
 out.txHash = tx.hash;
+out.txFrom = tx.from;
 out.blockNumber = receipt.blockNumber;
 out.gasUsed = receipt.gasUsed.toString();
 out.gasCostEth = gasCostEth;
 out.usdgPaid = Number(balBefore - balAfter) / 1e6;
 
 // 5) Panggil layanan dengan header X-Stoa-Pay + ?token=<alamat token Robinhood Chain>
-// (endpoint butuh param token; tanpa itu jawab 400)
-const TOKEN = process.env.TOKEN || USDG; // default: USDG (token valid di Robinhood Chain)
+const TOKEN = process.env.TOKEN || USDG;
 const endpoint = `${call.service.endpoint}?token=${TOKEN}`;
 console.log("memanggil layanan:", endpoint);
 const svcRes = await fetch(endpoint, { headers: { "X-Stoa-Pay": header } });
@@ -148,15 +156,13 @@ out.serviceStatus = svcRes.status;
 out.serviceResult = svcText;
 try { out.serviceResultJson = JSON.parse(svcText); } catch { /* bukan JSON */ }
 
-// 6) Verifikasi pembayaran (consume=0 — HANYA cek, jangan tandai terpakai; layanan
-// sudah menandai sendiri saat memanggilnya. consume=1 di sini akan membakar
-// pembayaran sebelum layanan sempat memakainya bila panggilan layanan gagal.)
+// 6) Verifikasi pembayaran (consume=0 — HANYA cek, jangan tandai terpakai)
 const vUrl = `${STOA}/api/v1/services/verify?service=${SERVICE_ID}&pay=${encodeURIComponent(header)}&consume=0`;
 const vRes = await fetch(vUrl);
 const vJson = await vRes.json();
 console.log("verifikasi:", JSON.stringify(vJson));
 out.verify = vJson;
 
-writeFileSync(join(OUT_DIR, "result.json"), JSON.stringify(out, null, 2));
-console.log("hasil lengkap: result.json");
+writeFileSync(`${OUT_DIR}/result-gasless.json`, JSON.stringify(out, null, 2));
+console.log(`hasil lengkap: ${OUT_DIR}/result-gasless.json`);
 console.log("SELESAI.");

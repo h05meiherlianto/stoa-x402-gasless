@@ -20,9 +20,14 @@ Alur: **402 → tanda tangan → kirim → panggil**.
    validAfter: 0, validBefore: ≤ 1 jam ke depan, nonce }` dengan domain
    `Global Dollar` v1, chain 4663, kontrak USDG. Tanda tangan diverifikasi
    (alamat hasil-recover harus sama dengan pembayar) **sebelum** dikirim.
-4. **Kirim (siapa pun boleh, yang membayar gas).** `USDG.transferWithAuthorization(...)`
-   dikirim ke Robinhood Chain. Penandatangan tidak butuh ETH; pengirim
-   transaksi yang membayar gas. Stoa tidak pernah mengirim atau menahan dana.
+4. **Kirim via RELAYER (dompet lain, yang membayar gas).** `USDG.transferWithAuthorization(...)`
+   dikirim ke Robinhood Chain **oleh dompet relayer yang berbeda dari pembayar**.
+   Penandatangan tidak butuh ETH dan tidak mengirim tx; relayer yang membayar
+   gas. **Ini yang membuat pembayaran benar-benar gasless** — bila pembayar
+   sendiri yang mengirim tx, Nomad menolaknya ("Your wallet sent this
+   transaction itself"). Skrip memakai dua keypair: `./keypair.json`
+   (pembayar, hanya tanda tangan) dan `./relayer-keypair.json`
+   (relayer, pengirim + bayar gas). Stoa tidak pernah mengirim atau menahan dana.
 5. **Panggil layanan.** `GET <endpoint>?token=<alamat token>` dengan header
    `X-Stoa-Pay: stoa3009:<service id>:<payment id>:<block>:<payer>`.
    Endpoint contoh butuh param `token` (alamat token Robinhood Chain).
@@ -35,17 +40,20 @@ Alur: **402 → tanda tangan → kirim → panggil**.
 
 ```bash
 npm install
-# Siapkan keypair EVM sendiri di ./keypair.json (JANGAN commit!):
+# Siapkan keypair EVM sendiri di ./keypair.json (pembayar, JANGAN commit!):
 # { "address": "0x...", "privateKey": "0x..." }
+# Siapkan keypair relayer di ./relayer-keypair.json (pengirim, JANGAN commit!):
+# { "address": "0x...", "privateKey": "0x..." } — relayer butuh ETH sedikit untuk gas.
 # Mode kering (tanda tangan + verifikasi saja, tidak kirim):
 node pay-gasless.mjs
-# Kirim sungguhan (bayar 0,01 USDG + gas):
+# Kirim sungguhan (bayar 0,01 USDG + gas relayer):
 SEND=1 node pay-gasless.mjs
 # Token lain untuk brief (default: USDG):
 TOKEN=0x... SEND=1 node pay-gasless.mjs
 ```
 
 Variabel lingkungan: `STOA_KEYPAIR_PATH` (default `./keypair.json`),
+`STOA_RELAYER_KEYPAIR_PATH` (default `./relayer-keypair.json`),
 `STOA_OUT_DIR` (default direktori skrip), `TOKEN`, `SEND`.
 
 ## Hasil nyata (1 Des 2026)
@@ -71,6 +79,15 @@ blok 126680159) lunas ke penjual dan terverifikasi (`paid: true`,
 `accept: true`), tapi panggilan layanannya gagal (HTTP 400, endpoint
 butuh param `token`) dan pembayaran itu sudah terpakai. Skrip diperbaiki
 (`?token=` + verifikasi `consume=0`) sebelum percobaan kedua.
+
+**Koreksi gasless (1 Des 2026):** pengajuan Nomad pertama DITOLAK kriteria
+"Gasless" — tx kedua di atas dikirim langsung oleh wallet pembayar sendiri,
+jadi bukan gasless menurut pemeriksa Nomad. Skrip diperbaiki memakai relayer
+terpisah (`0xa6A926d76A0c9068aE8703fABAC858F061a7Aa88`, didanai ETH 0,000005
+dari wallet agen, tx `0xb4d66954...afe0f018`):
+pembayar hanya tanda tangan, relayer yang kirim dan bayar gas. Pembayaran
+ketiga (gasless benar) menyusul setelah topup USDG 0,01 — sisa 2 percobaan
+pengajuan di Nomad.
 
 ## Keamanan
 
