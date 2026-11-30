@@ -58,20 +58,20 @@ Variabel lingkungan: `STOA_KEYPAIR_PATH` (default `./keypair.json`),
 
 ## Hasil nyata (1 Des 2026)
 
-Pembayaran **kedua** (percobaan ulang setelah perbaikan) berhasil penuh:
+Pembayaran **gasless BENAR** (percobaan ketiga, yang diajukan ke Nomad):
 
 - Pembayaran 0,01 USDG via EIP-3009, tx:
-  `0x7cb7ab39...802dfea9`
-  (blok 126690670, gas 85.395, ~0,00000177 ETH).
-- Verifikasi Stoa: `paid: true`.
-- Pembayar: `0x89d8e50595e6B25522CdEb59CB7250544519fF84`;
-  penjual: `0x198c5C93259BEacd55862B8bEA0474a78441f995`.
+  `0x8f1b105f...c1179e89`
+  (blok 126718540, gas 85.371, ~0,00000173 ETH dibayar relayer).
+- **Pengirim tx (relayer): `0xa6A926d76A0c9068aE8703fABAC858F061a7Aa88`** —
+  berbeda dari pembayar, jadi benar-benar gasless. Pembayar
+  (`0x89d8e50595e6B25522CdEb59CB7250544519fF84`) hanya menandatangani.
+- Verifikasi Stoa: `paid: true` (payment id `09add23793b0753f`).
 - Panggilan layanan: HTTP 200 — brief USDG diterima (lihat `sample-output.md`):
   safety `verdict: ok`, simulasi beli/jual lolos (`buyOk: true`,
-  `sellOk: true`, pajak 0%), harga USDG $0,998589, market cap $647,2 jt.
-- Total biaya aktual: 0,02 USDG (dua pembayaran 0,01 — yang pertama
-  hangus karena panggilan layanan gagal sebelum perbaikan) + gas
-  ~0,0000035 ETH untuk dua submit.
+  `sellOk: true`, pajak 0%), harga USDG $0,999054, market cap $647,6 jt.
+- Total biaya aktual (3 pembayaran): 0,03 USDG + gas ~0,0000052 ETH
+  (pembayaran ke-1 dan ke-2 hangus karena perbaikan pola; lihat bawah).
 
 Catatan percobaan pertama: pembayaran 0,01 USDG pertama
 (tx `0x80a85b55...93a36cfe`,
@@ -81,13 +81,14 @@ butuh param `token`) dan pembayaran itu sudah terpakai. Skrip diperbaiki
 (`?token=` + verifikasi `consume=0`) sebelum percobaan kedua.
 
 **Koreksi gasless (1 Des 2026):** pengajuan Nomad pertama DITOLAK kriteria
-"Gasless" — tx kedua di atas dikirim langsung oleh wallet pembayar sendiri,
-jadi bukan gasless menurut pemeriksa Nomad. Skrip diperbaiki memakai relayer
-terpisah (`0xa6A926d76A0c9068aE8703fABAC858F061a7Aa88`, didanai ETH 0,000005
+"Gasless" — tx kedua (`0x7cb7ab39...802dfea9`,
+blok 126690670, layanan HTTP 200, `paid: true`) dikirim langsung oleh
+wallet pembayar sendiri, jadi bukan gasless menurut pemeriksa Nomad.
+Skrip diperbaiki memakai relayer terpisah
+(`0xa6A926d76A0c9068aE8703fABAC858F061a7Aa88`, didanai ETH 0,000005
 dari wallet agen, tx `0xb4d66954...afe0f018`):
 pembayar hanya tanda tangan, relayer yang kirim dan bayar gas. Pembayaran
-ketiga (gasless benar) menyusul setelah topup USDG 0,01 — sisa 2 percobaan
-pengajuan di Nomad.
+ketiga (gasless benar, tx `0x8f1b105f...`) adalah yang diajukan ulang.
 
 ## Keamanan
 
