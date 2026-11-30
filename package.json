@@ -1,0 +1,10 @@
+{
+  "name": "stoa-x402-gasless",
+  "version": "1.0.0",
+  "description": "Bayar layanan Stoa di Robinhood Chain secara gasless via x402 / EIP-3009 (USDG transferWithAuthorization).",
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "ethers": "^6.17.0"
+  }
+}
