@@ -50,17 +50,27 @@ Variabel lingkungan: `STOA_KEYPAIR_PATH` (default `./keypair.json`),
 
 ## Hasil nyata (1 Des 2026)
 
+Pembayaran **kedua** (percobaan ulang setelah perbaikan) berhasil penuh:
+
 - Pembayaran 0,01 USDG via EIP-3009, tx:
-  `0x80a85b55...93a36cfe`
-  (blok 126680159, gas 85.395, ~0,00000174 ETH).
-- Verifikasi Stoa: `paid: true`, `accept: true`.
+  `0x7cb7ab39...802dfea9`
+  (blok 126690670, gas 85.395, ~0,00000177 ETH).
+- Verifikasi Stoa: `paid: true`.
 - Pembayar: `0x89d8e50595e6B25522CdEb59CB7250544519fF84`;
   penjual: `0x198c5C93259BEacd55862B8bEA0474a78441f995`.
-- Catatan: panggilan layanan pertama gagal (HTTP 400, endpoint butuh param
-  `token`) dan pembayaran itu sudah terpakai; skrip sudah diperbaiki
-  (`?token=` + `consume=0`) dan panggilan ulang menunggu topup USDG.
-  Hasil brief layanan akan ditambahkan di `result.json` / `sample-output.md`
-  setelah panggilan ulang berhasil.
+- Panggilan layanan: HTTP 200 — brief USDG diterima (lihat `sample-output.md`):
+  safety `verdict: ok`, simulasi beli/jual lolos (`buyOk: true`,
+  `sellOk: true`, pajak 0%), harga USDG $0,998589, market cap $647,2 jt.
+- Total biaya aktual: 0,02 USDG (dua pembayaran 0,01 — yang pertama
+  hangus karena panggilan layanan gagal sebelum perbaikan) + gas
+  ~0,0000035 ETH untuk dua submit.
+
+Catatan percobaan pertama: pembayaran 0,01 USDG pertama
+(tx `0x80a85b55...93a36cfe`,
+blok 126680159) lunas ke penjual dan terverifikasi (`paid: true`,
+`accept: true`), tapi panggilan layanannya gagal (HTTP 400, endpoint
+butuh param `token`) dan pembayaran itu sudah terpakai. Skrip diperbaiki
+(`?token=` + verifikasi `consume=0`) sebelum percobaan kedua.
 
 ## Keamanan
 
